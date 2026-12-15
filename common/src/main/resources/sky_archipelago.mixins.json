@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.skyarchipelago.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ChunkMapMixin",
+    "DensityFunctionCompilerMixin",
+    "NoiseBasedChunkGeneratorMixin",
+    "RandomStateMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

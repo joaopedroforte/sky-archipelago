@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "sky_archipelago",
+  "version": "${version}",
+  "name": "Sky Archipelago",
+  "description": "Adds floating islands to the overworld sky, each one a small piece of vanilla terrain with its own biome.",
+  "license": "MIT",
+  "environment": "*",
+  "mixins": [
+    "sky_archipelago.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.0",
+    "minecraft": "~26.3",
+    "java": ">=25"
+  }
+}

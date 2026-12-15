@@ -1,0 +1,28 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+
+[[mods]]
+modId = "sky_archipelago"
+version = "${version}"
+displayName = "Sky Archipelago"
+description = '''
+Adds floating islands to the overworld sky, each one a small piece of vanilla terrain with its own biome.
+'''
+
+[[mixins]]
+config = "sky_archipelago.mixins.json"
+
+[[dependencies.sky_archipelago]]
+modId = "neoforge"
+type = "required"
+versionRange = "[26.3,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.sky_archipelago]]
+modId = "minecraft"
+type = "required"
+versionRange = "[${minecraft_version},26.4)"
+ordering = "NONE"
+side = "BOTH"
