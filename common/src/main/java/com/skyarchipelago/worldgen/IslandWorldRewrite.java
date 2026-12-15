@@ -19,8 +19,9 @@ final class IslandWorldRewrite implements DfRewriteRule {
 	// Shared sub-trees are rewritten only once, which keeps the result small and fast to compile.
 	private final Map<DensityFunction, DensityFunction> done = new IdentityHashMap<>();
 
+	/** The island world version of a function, kept out of reach of other mods' rewrites. */
 	static DensityFunction of(DensityFunction function) {
-		return new IslandWorldRewrite().rewrite(function);
+		return new IslandWorldFunction(new IslandWorldRewrite().rewrite(function));
 	}
 
 	@Override

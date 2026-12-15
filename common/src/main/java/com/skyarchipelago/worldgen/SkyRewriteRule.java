@@ -5,7 +5,7 @@ import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
 import net.minecraft.world.level.levelgen.densityfunction.DensityFunctions;
 
 /**
- * Replaces the top level functions of the overworld noise router right before they are compiled:
+ * Replaces the top level functions of the overworld noise router when their samplers are requested:
  * the final density gets the sky islands added on top of the vanilla terrain, and the biome
  * parameters take each island's own values inside the islands. Every other function (aquifers,
  * surface level, ore veins, functions added by other mods) is compiled unchanged.
@@ -13,6 +13,7 @@ import net.minecraft.world.level.levelgen.densityfunction.DensityFunctions;
 public final class SkyRewriteRule {
 	private final NoiseRouter router;
 	private final DensityFunction finalDensity;
+	private final DensityFunction[] parameters;
 	private final DensityFunction[] climate;
 
 	SkyRewriteRule(NoiseRouter router, DensityFunction islandTerrain, SkyLayout layout) {
@@ -23,7 +24,7 @@ public final class SkyRewriteRule {
 			DensityFunctions.interpolated(new SkyTerrainFunction(islandTerrain, layout), 4, 8), DensityFunctions.beardifier()
 		);
 		this.finalDensity = DensityFunctions.max(router.finalDensity(), islands);
-		DensityFunction[] parameters = parameters(router);
+		this.parameters = parameters(router);
 		this.climate = new DensityFunction[parameters.length];
 		for (int i = 0; i < parameters.length; i++) {
 			climate[i] = new SkyClimateFunction(parameters[i], layout, i);
@@ -35,13 +36,13 @@ public final class SkyRewriteRule {
 		return new DensityFunction[] {router.temperature(), router.vegetation(), router.continents(), router.erosion(), router.depth(), router.ridges()};
 	}
 
+	/** The replacement for a function, or the function itself. Called for every sampler request. */
 	public DensityFunction rewrite(DensityFunction function) {
-		if (function.equals(router.finalDensity())) {
+		if (router.finalDensity().equals(function)) {
 			return finalDensity;
 		}
-		DensityFunction[] parameters = parameters(router);
 		for (int i = 0; i < parameters.length; i++) {
-			if (function.equals(parameters[i])) {
+			if (parameters[i].equals(function)) {
 				return climate[i];
 			}
 		}

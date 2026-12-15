@@ -11,6 +11,7 @@ Sky Archipelago adds floating islands to the overworld sky. The ground below sta
 - **Solid islands.** Islands have no caves.
 - **Always on.** Every new world gets islands, with no option to enable. Only the overworld changes; the Nether and the End are untouched.
 - **Mod friendly.** Biomes and structures added by other mods or datapacks keep working, on the ground and on the islands.
+- **Works with Legacy Islands.** With both mods installed, the ground becomes the Legacy Islands ocean and the floating islands hang above it, unchanged.
 - **Server-side.** Only the server, or the host in singleplayer, needs the mod installed.
 - **Lightweight.** No dependencies. The Fabric version does not need Fabric API.
 

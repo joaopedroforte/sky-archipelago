@@ -4,10 +4,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
+import net.minecraft.world.level.levelgen.densityfunction.DensitySampler;
 import net.minecraft.world.level.levelgen.densityfunction.DensityBuffer;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
@@ -87,7 +88,8 @@ public final class SkyLayout {
 	static final int PARAMETERS = 6;
 
 	private final long seed;
-	private final RandomState randomState;
+	/** Compiles functions with the dimension's compiler, so they see the same world as generation. */
+	private final Function<DensityFunction, DensitySampler> samplers;
 	/** Cave-free terrain of the dimension, used to keep islands clear of the ground. */
 	private final DensityFunction groundTerrain;
 	/** Cave-free terrain of the island world, used to place islands vertically. */
@@ -102,9 +104,9 @@ public final class SkyLayout {
 
 	private final Map<Long, SkyIsland[]> cells = new ConcurrentHashMap<>();
 
-	SkyLayout(long seed, RandomState randomState, DensityFunction groundTerrain, DensityFunction islandTerrain, @Nullable DensityFunction[] islandClimate) {
+	SkyLayout(long seed, Function<DensityFunction, DensitySampler> samplers, DensityFunction groundTerrain, DensityFunction islandTerrain, @Nullable DensityFunction[] islandClimate) {
 		this.seed = seed;
-		this.randomState = randomState;
+		this.samplers = samplers;
 		this.groundTerrain = groundTerrain;
 		this.islandTerrain = islandTerrain;
 		this.islandClimate = islandClimate;
@@ -277,8 +279,8 @@ public final class SkyLayout {
 		DensityVolume terrain = new DensityVolume(size, PROBE_LEVELS, size, minX + island.shiftX, PROBE_MIN_Y, minZ + island.shiftZ, 16, 8, 16);
 		DensityBuffer groundValues = DensityBuffer.createUnpooled(ground.size());
 		DensityBuffer terrainValues = DensityBuffer.createUnpooled(terrain.size());
-		randomState.getSampler(groundTerrain).sampleVolume(SamplerContext.builder().enableCaches().build(), groundValues, ground);
-		randomState.getSampler(islandTerrain).sampleVolume(SamplerContext.builder().enableCaches().build(), terrainValues, terrain);
+		samplers.apply(groundTerrain).sampleVolume(SamplerContext.builder().enableCaches().build(), groundValues, ground);
+		samplers.apply(islandTerrain).sampleVolume(SamplerContext.builder().enableCaches().build(), terrainValues, terrain);
 
 		double highest = Double.NEGATIVE_INFINITY;
 		double lowest = Double.POSITIVE_INFINITY;
@@ -320,7 +322,7 @@ public final class SkyLayout {
 		for (int i = 0; i < PARAMETERS; i++) {
 			DensityFunction function = islandClimate[i];
 			climate[i] = function == null ? 0.0F
-				: randomState.getSampler(function).sampleValue(SamplerContext.EMPTY_UNCACHED, island.centerX + island.shiftX, 0, island.centerZ + island.shiftZ);
+				: samplers.apply(function).sampleValue(SamplerContext.EMPTY_UNCACHED, island.centerX + island.shiftX, 0, island.centerZ + island.shiftZ);
 		}
 		return new SkyIsland.Placement(true, shiftY, low, bottomMin, climate);
 	}
