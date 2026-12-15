@@ -1,0 +1,50 @@
+package com.skyarchipelago.worldgen;
+
+import net.minecraft.world.level.levelgen.NoiseRouter;
+import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
+import net.minecraft.world.level.levelgen.densityfunction.DensityFunctions;
+
+/**
+ * Replaces the top level functions of the overworld noise router right before they are compiled:
+ * the final density gets the sky islands added on top of the vanilla terrain, and the biome
+ * parameters take each island's own values inside the islands. Every other function (aquifers,
+ * surface level, ore veins, functions added by other mods) is compiled unchanged.
+ */
+public final class SkyRewriteRule {
+	private final NoiseRouter router;
+	private final DensityFunction finalDensity;
+	private final DensityFunction[] climate;
+
+	SkyRewriteRule(NoiseRouter router, DensityFunction islandTerrain, SkyLayout layout) {
+		this.router = router;
+		// Islands are interpolated on the same cells as vanilla terrain and merged with it. Structures
+		// placed on an island still get their terrain adaptation from the beardifier.
+		DensityFunction islands = DensityFunctions.add(
+			DensityFunctions.interpolated(new SkyTerrainFunction(islandTerrain, layout), 4, 8), DensityFunctions.beardifier()
+		);
+		this.finalDensity = DensityFunctions.max(router.finalDensity(), islands);
+		DensityFunction[] parameters = parameters(router);
+		this.climate = new DensityFunction[parameters.length];
+		for (int i = 0; i < parameters.length; i++) {
+			climate[i] = new SkyClimateFunction(parameters[i], layout, i);
+		}
+	}
+
+	/** The biome parameters of a router, in {@link SkyLayout} parameter order. */
+	static DensityFunction[] parameters(NoiseRouter router) {
+		return new DensityFunction[] {router.temperature(), router.vegetation(), router.continents(), router.erosion(), router.depth(), router.ridges()};
+	}
+
+	public DensityFunction rewrite(DensityFunction function) {
+		if (function.equals(router.finalDensity())) {
+			return finalDensity;
+		}
+		DensityFunction[] parameters = parameters(router);
+		for (int i = 0; i < parameters.length; i++) {
+			if (function.equals(parameters[i])) {
+				return climate[i];
+			}
+		}
+		return function;
+	}
+}
