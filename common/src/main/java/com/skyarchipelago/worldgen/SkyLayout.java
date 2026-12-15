@@ -8,7 +8,8 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.densityfunction.DensityFunction;
-import net.minecraft.world.level.levelgen.densityfunction.DensitySampler;
+import net.minecraft.world.level.levelgen.densityfunction.DensityBuffer;
+import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.synth.SimplexNoise;
 import org.jspecify.annotations.Nullable;
@@ -36,7 +37,8 @@ public final class SkyLayout {
 	/** Free space kept between an island and the border of its cell. */
 	private static final int CELL_MARGIN = 8;
 	/** Blocks past the edge of an island that still take its biome. */
-	static final double BIOME_MARGIN = 6.0;
+	static final int BIOME_MARGIN = 6;
+	private static final int[][] DIRECTIONS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 	/** Chance for a cell to hold a main island. */
 	private static final double MAIN_CHANCE = 0.8;
 	/** Range of the main island radius. */
@@ -45,18 +47,20 @@ public final class SkyLayout {
 	/** Range of the small island radius. */
 	private static final double SMALL_MIN_RADIUS = 7.0;
 	private static final double SMALL_MAX_RADIUS = 22.0;
-	/**
-	 * Range of the height the highest point of an island aims for. The real terrain reaches a little
-	 * higher than the estimate used to place it, so islands end up between about 150 and 250.
-	 */
-	static final int TOP_MIN = 145;
-	static final int TOP_MAX = 235;
+	/** Range of the height of the highest point of an island. */
+	static final int TOP_MIN = 150;
+	static final int TOP_MAX = 245;
+	/** Islands that would have to be lifted above this to clear the ground are left out. */
+	private static final int TOP_LIMIT = 256;
 	/** Nothing is placed above this height. */
 	static final int MAX_TOP = 300;
 	/** Minimum free space between the ground and the lowest point of an island. */
-	private static final int GROUND_CLEARANCE = 32;
+	private static final int GROUND_CLEARANCE = 28;
 	/** Islands are made of vanilla terrain taken from up to this many blocks away. */
 	private static final int SHIFT_RANGE = 1_000_000;
+	/** Vertical range sampled to measure terrain heights. */
+	private static final int PROBE_MIN_Y = -64;
+	private static final int PROBE_LEVELS = 49;
 	/** Cells kept in memory before the cache is emptied. */
 	private static final int CACHE_LIMIT = 4096;
 
@@ -84,10 +88,10 @@ public final class SkyLayout {
 
 	private final long seed;
 	private final RandomState randomState;
-	/** Approximate ground height of the dimension, used to keep islands clear of the ground. */
-	private final DensityFunction groundSurface;
-	/** Approximate surface height of the island world, used to place islands vertically. */
-	private final DensityFunction islandSurface;
+	/** Cave-free terrain of the dimension, used to keep islands clear of the ground. */
+	private final DensityFunction groundTerrain;
+	/** Cave-free terrain of the island world, used to place islands vertically. */
+	private final DensityFunction islandTerrain;
 	/** Biome parameters of the island world (null for depth, which is fixed at the surface). */
 	private final @Nullable DensityFunction[] islandClimate;
 
@@ -98,11 +102,11 @@ public final class SkyLayout {
 
 	private final Map<Long, SkyIsland[]> cells = new ConcurrentHashMap<>();
 
-	SkyLayout(long seed, RandomState randomState, DensityFunction groundSurface, DensityFunction islandSurface, @Nullable DensityFunction[] islandClimate) {
+	SkyLayout(long seed, RandomState randomState, DensityFunction groundTerrain, DensityFunction islandTerrain, @Nullable DensityFunction[] islandClimate) {
 		this.seed = seed;
 		this.randomState = randomState;
-		this.groundSurface = groundSurface;
-		this.islandSurface = islandSurface;
+		this.groundTerrain = groundTerrain;
+		this.islandTerrain = islandTerrain;
 		this.islandClimate = islandClimate;
 		this.edgeNoise = new SimplexNoise(new XoroshiroRandomSource(seed ^ 0x536B794564676531L));
 		this.warpNoise = new SimplexNoise(new XoroshiroRandomSource(seed ^ 0x536B795761727032L));
@@ -124,22 +128,43 @@ public final class SkyLayout {
 
 	/** The island covering a column, or null when the column is open sky. */
 	public @Nullable Spot spotAt(int x, int z) {
-		return spotNear(x, z, 0.0);
+		for (SkyIsland island : cell(Math.floorDiv(x, CELL), Math.floorDiv(z, CELL))) {
+			double mask = mask(island, x, z);
+			if (mask > 0.0) {
+				return spot(island, mask);
+			}
+		}
+		return null;
 	}
 
 	/**
 	 * The island covering a column or reaching to within some blocks of it. Biomes use a small margin
 	 * because they are sampled every 4 blocks, so the edge of an island never takes the biome below.
 	 */
-	public @Nullable Spot spotNear(int x, int z, double margin) {
+	public @Nullable Spot spotNear(int x, int z, int margin) {
 		for (SkyIsland island : cell(Math.floorDiv(x, CELL), Math.floorDiv(z, CELL))) {
 			double mask = mask(island, x, z);
-			if (mask > -margin / island.radius) {
-				SkyIsland.Placement placement = placement(island);
-				return placement.present() ? new Spot(island, placement, mask) : null;
+			if (mask > 0.0) {
+				return spot(island, mask);
+			}
+			if (mask == Double.NEGATIVE_INFINITY) {
+				continue;
+			}
+			// Edges can be steep, so the margin is measured in blocks around the column.
+			for (int distance = margin / 2; distance <= margin; distance += margin / 2) {
+				for (int[] direction : DIRECTIONS) {
+					if (mask(island, x + direction[0] * distance, z + direction[1] * distance) > 0.0) {
+						return spot(island, mask);
+					}
+				}
 			}
 		}
 		return null;
+	}
+
+	private @Nullable Spot spot(SkyIsland island, double mask) {
+		SkyIsland.Placement placement = placement(island);
+		return placement.present() ? new Spot(island, placement, mask) : null;
 	}
 
 	/** True when a block lies within the space taken by an island (used to keep carvers out). */
@@ -184,27 +209,28 @@ public final class SkyLayout {
 
 	/**
 	 * How far inside an island's outline a column is: positive inside, about 1 in the middle,
-	 * 0 at the edge and negative outside.
+	 * 0 at the edge, negative outside and negative infinity far away from the island.
 	 */
 	double mask(SkyIsland island, int x, int z) {
 		double dx = x - island.centerX;
 		double dz = z - island.centerZ;
 		if (dx * dx + dz * dz >= island.extent * island.extent) {
-			return -1.0;
+			return Double.NEGATIVE_INFINITY;
 		}
 		// Warping bends the whole outline a little, so the blobs do not look like ellipses.
 		double warpScale = 0.7 / island.radius;
 		double wx = x + island.warp * warpNoise.get(x * warpScale + island.noiseX, z * warpScale + island.noiseZ);
 		double wz = z + island.warp * warpNoise.get(x * warpScale + island.noiseZ + 300.0, z * warpScale + island.noiseX + 300.0);
 
-		double best = -1.0;
+		double best = Double.NEGATIVE_INFINITY;
 		for (SkyIsland.Blob blob : island.blobs) {
 			double px = wx - blob.x();
 			double pz = wz - blob.z();
 			double u = (px * blob.cos() + pz * blob.sin()) / (blob.radius() * blob.stretch());
 			double v = (pz * blob.cos() - px * blob.sin()) / (blob.radius() / blob.stretch());
 			double d = Math.sqrt(u * u + v * v);
-			if (d >= MAX_EDGE) {
+			// Far outside this blob: it cannot bring the column inside the island, even with the margin.
+			if (d >= 2.0 * MAX_EDGE) {
 				continue;
 			}
 			// The radius changes with the direction: a few broad bulges and some smaller bays.
@@ -242,19 +268,36 @@ public final class SkyLayout {
 	 * highest point reaches its target height while staying well clear of the ground.
 	 */
 	private SkyIsland.Placement place(SkyIsland island) {
-		SamplerContext context = SamplerContext.EMPTY_UNCACHED;
-		DensitySampler ground = randomState.getSampler(groundSurface);
-		DensitySampler terrain = randomState.getSampler(islandSurface);
+		// Both terrains are sampled on a grid covering the island, every 16 blocks across and every
+		// 8 blocks up, which is the vanilla cell height.
+		int minX = Math.floorDiv((int) Math.floor(island.centerX - island.extent), 16) * 16;
+		int minZ = Math.floorDiv((int) Math.floor(island.centerZ - island.extent), 16) * 16;
+		int size = (int) Math.ceil(2.0 * island.extent / 16.0) + 2;
+		DensityVolume ground = new DensityVolume(size, PROBE_LEVELS, size, minX, PROBE_MIN_Y, minZ, 16, 8, 16);
+		DensityVolume terrain = new DensityVolume(size, PROBE_LEVELS, size, minX + island.shiftX, PROBE_MIN_Y, minZ + island.shiftZ, 16, 8, 16);
+		DensityBuffer groundValues = DensityBuffer.createUnpooled(ground.size());
+		DensityBuffer terrainValues = DensityBuffer.createUnpooled(terrain.size());
+		randomState.getSampler(groundTerrain).sampleVolume(SamplerContext.builder().enableCaches().build(), groundValues, ground);
+		randomState.getSampler(islandTerrain).sampleVolume(SamplerContext.builder().enableCaches().build(), terrainValues, terrain);
 
 		double highest = Double.NEGATIVE_INFINITY;
 		double lowest = Double.POSITIVE_INFINITY;
 		double groundHighest = Double.NEGATIVE_INFINITY;
-		for (int[] probe : probes(island)) {
-			// Probes sit on the 16 block grid of the surface functions, where they need no interpolation.
-			double height = terrain.sampleValue(context, probe[0] + island.shiftX, 0, probe[1] + island.shiftZ);
-			highest = Math.max(highest, height);
-			lowest = Math.min(lowest, height);
-			groundHighest = Math.max(groundHighest, ground.sampleValue(context, probe[0], 0, probe[1]));
+		for (int z = 0; z < size; z++) {
+			for (int x = 0; x < size; x++) {
+				double mask = mask(island, ground.blockX(x), ground.blockZ(z));
+				if (mask > -0.5) {
+					groundHighest = Math.max(groundHighest, surfaceOf(groundValues, ground, x, z));
+				}
+				if (mask > 0.0) {
+					double height = surfaceOf(terrainValues, terrain, x, z);
+					highest = Math.max(highest, height);
+					lowest = Math.min(lowest, height);
+				}
+			}
+		}
+		if (highest == Double.NEGATIVE_INFINITY) {
+			return SkyIsland.Placement.ABSENT;
 		}
 
 		int shiftY = floorTo8(island.topTarget - highest);
@@ -267,7 +310,7 @@ public final class SkyLayout {
 			low += lift;
 			bottomMin += lift;
 		}
-		if (highest + shiftY > MAX_TOP - 12) {
+		if (highest + shiftY > TOP_LIMIT) {
 			return SkyIsland.Placement.ABSENT;
 		}
 
@@ -277,28 +320,24 @@ public final class SkyLayout {
 		for (int i = 0; i < PARAMETERS; i++) {
 			DensityFunction function = islandClimate[i];
 			climate[i] = function == null ? 0.0F
-				: randomState.getSampler(function).sampleValue(context, island.centerX + island.shiftX, 0, island.centerZ + island.shiftZ);
+				: randomState.getSampler(function).sampleValue(SamplerContext.EMPTY_UNCACHED, island.centerX + island.shiftX, 0, island.centerZ + island.shiftZ);
 		}
 		return new SkyIsland.Placement(true, shiftY, low, bottomMin, climate);
 	}
 
-	/** Points used to measure the terrain under and inside an island, snapped to a 16 block grid. */
-	private static List<int[]> probes(SkyIsland island) {
-		List<int[]> probes = new ArrayList<>();
-		for (SkyIsland.Blob blob : island.blobs) {
-			probes.add(snap(blob.x(), blob.z()));
-		}
-		for (double ring : new double[] {0.5, 0.9}) {
-			for (int i = 0; i < 8; i++) {
-				double angle = i * Math.PI / 4.0;
-				probes.add(snap(island.centerX + Math.cos(angle) * island.radius * ring, island.centerZ + Math.sin(angle) * island.radius * ring));
+	/** Height of the highest solid point of a sampled column, between the 8 block levels. */
+	private static double surfaceOf(DensityBuffer values, DensityVolume volume, int x, int z) {
+		for (int y = volume.sizeY() - 1; y >= 0; y--) {
+			float value = values.get(volume.indexUnchecked(x, y, z));
+			if (value > 0.0F) {
+				if (y == volume.sizeY() - 1) {
+					return volume.blockY(y);
+				}
+				float above = values.get(volume.indexUnchecked(x, y + 1, z));
+				return volume.blockY(y) + volume.stepBlockY() * value / (value - above);
 			}
 		}
-		return probes;
-	}
-
-	private static int[] snap(double x, double z) {
-		return new int[] {(int) Math.round(x / 16.0) * 16, (int) Math.round(z / 16.0) * 16};
+		return Double.NEGATIVE_INFINITY;
 	}
 
 	// ------------------------------------------------------------------------------------------

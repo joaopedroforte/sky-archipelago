@@ -50,14 +50,15 @@ public final class SkyWorlds {
 		for (int i = 0; i < parameters.length; i++) {
 			islandClimate[i] = i == SkyLayout.DEPTH ? null : IslandWorldRewrite.of(parameters[i]);
 		}
-		SkyLayout layout = new SkyLayout(seed, randomState, router.chunkSurfaceLevel(), IslandWorldRewrite.of(router.chunkSurfaceLevel()), islandClimate);
+		DensityFunction islandTerrain = IslandWorldRewrite.of(terrain);
+		SkyLayout layout = new SkyLayout(seed, randomState, terrain, islandTerrain, islandClimate);
 
 		// Every function this world compiles from now on goes through the rule. Nothing has been
 		// compiled yet, so terrain, biomes, structures and the spawn search all see the same islands.
 		SkyRandomState state = (SkyRandomState) (Object) randomState;
 		state.skyArchipelago$setLayout(layout);
 		((SkyCompilerHook) state.skyArchipelago$compiler()).skyArchipelago$setRewriteRule(
-			new SkyRewriteRule(router, IslandWorldRewrite.of(terrain), layout)
+			new SkyRewriteRule(router, islandTerrain, layout)
 		);
 		SkyArchipelago.LOGGER.info("Sky islands enabled for the overworld");
 	}
