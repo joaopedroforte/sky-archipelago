@@ -22,10 +22,9 @@ final class SkyIsland {
 	 * @param shiftY    vertical offset from the island's own world to the sky
 	 * @param low       height of the lowest part of the island's surface
 	 * @param bottomMin lowest block the underside can reach
-	 * @param climate   the island's biome parameters, in {@link SkyLayout} parameter order
 	 */
-	record Placement(boolean present, int shiftY, int low, int bottomMin, float[] climate) {
-		static final Placement ABSENT = new Placement(false, 0, 0, Integer.MAX_VALUE, new float[0]);
+	record Placement(boolean present, int shiftY, int low, int bottomMin) {
+		static final Placement ABSENT = new Placement(false, 0, 0, Integer.MAX_VALUE);
 
 		/** True when a block height can hold part of the island. */
 		boolean holds(int y) {

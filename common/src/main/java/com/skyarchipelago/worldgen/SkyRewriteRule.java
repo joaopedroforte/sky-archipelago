@@ -16,7 +16,7 @@ public final class SkyRewriteRule {
 	private final DensityFunction[] parameters;
 	private final DensityFunction[] climate;
 
-	SkyRewriteRule(NoiseRouter router, DensityFunction islandTerrain, SkyLayout layout) {
+	SkyRewriteRule(NoiseRouter router, DensityFunction islandTerrain, DensityFunction[] islandClimate, SkyLayout layout) {
 		this.router = router;
 		// Islands are interpolated on the same cells as vanilla terrain and merged with it. Structures
 		// placed on an island still get their terrain adaptation from the beardifier.
@@ -27,7 +27,7 @@ public final class SkyRewriteRule {
 		this.parameters = parameters(router);
 		this.climate = new DensityFunction[parameters.length];
 		for (int i = 0; i < parameters.length; i++) {
-			climate[i] = new SkyClimateFunction(parameters[i], layout, i);
+			climate[i] = new SkyClimateFunction(parameters[i], islandClimate[i], layout);
 		}
 	}
 

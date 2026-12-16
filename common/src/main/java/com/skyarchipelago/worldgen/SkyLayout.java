@@ -22,8 +22,8 @@ import org.jspecify.annotations.Nullable;
  * ones around it, each placed so it never leaves the cell and never overlaps another island, which
  * keeps every lookup inside a single cell. Each island:
  * <ul>
- *   <li>is a piece of the vanilla world taken from a random far away place, so its terrain looks like
- *       vanilla terrain and its biome is rolled independently from its neighbours;</li>
+ *   <li>is a piece of the vanilla world taken from a random far away place, so its terrain and biomes
+ *       look like vanilla and are rolled independently from its neighbours;</li>
  *   <li>has its highest point at a random height between {@link #TOP_MIN} and {@link #TOP_MAX}, so the
  *       islands float in many different layers;</li>
  *   <li>is pushed higher when the ground below is too close, and left out when there is no room;</li>
@@ -37,7 +37,7 @@ public final class SkyLayout {
 	static final int CELL = 384;
 	/** Free space kept between an island and the border of its cell. */
 	private static final int CELL_MARGIN = 8;
-	/** Blocks past the edge of an island that still take its biome. */
+	/** Blocks past the edge of an island that still take its biomes. */
 	static final int BIOME_MARGIN = 6;
 	private static final int[][] DIRECTIONS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 	/** Chance for a cell to hold a main island. */
@@ -85,7 +85,6 @@ public final class SkyLayout {
 	public static final int EROSION = 3;
 	public static final int DEPTH = 4;
 	public static final int RIDGES = 5;
-	static final int PARAMETERS = 6;
 
 	private final long seed;
 	/** Compiles functions with the dimension's compiler, so they see the same world as generation. */
@@ -94,8 +93,6 @@ public final class SkyLayout {
 	private final DensityFunction groundTerrain;
 	/** Cave-free terrain of the island world, used to place islands vertically. */
 	private final DensityFunction islandTerrain;
-	/** Biome parameters of the island world (null for depth, which is fixed at the surface). */
-	private final @Nullable DensityFunction[] islandClimate;
 
 	private final SimplexNoise edgeNoise;
 	private final SimplexNoise warpNoise;
@@ -104,12 +101,11 @@ public final class SkyLayout {
 
 	private final Map<Long, SkyIsland[]> cells = new ConcurrentHashMap<>();
 
-	SkyLayout(long seed, Function<DensityFunction, DensitySampler> samplers, DensityFunction groundTerrain, DensityFunction islandTerrain, @Nullable DensityFunction[] islandClimate) {
+	SkyLayout(long seed, Function<DensityFunction, DensitySampler> samplers, DensityFunction groundTerrain, DensityFunction islandTerrain) {
 		this.seed = seed;
 		this.samplers = samplers;
 		this.groundTerrain = groundTerrain;
 		this.islandTerrain = islandTerrain;
-		this.islandClimate = islandClimate;
 		this.edgeNoise = new SimplexNoise(new XoroshiroRandomSource(seed ^ 0x536B794564676531L));
 		this.warpNoise = new SimplexNoise(new XoroshiroRandomSource(seed ^ 0x536B795761727032L));
 		this.detailNoise = new SimplexNoise(new XoroshiroRandomSource(seed ^ 0x536B794465746C33L));
@@ -248,7 +244,7 @@ public final class SkyLayout {
 	}
 
 	// ------------------------------------------------------------------------------------------
-	// Vertical placement and biome, worked out once per island.
+	// Vertical placement, worked out once per island.
 	// ------------------------------------------------------------------------------------------
 
 	private SkyIsland.Placement placement(SkyIsland island) {
@@ -316,15 +312,7 @@ public final class SkyLayout {
 			return SkyIsland.Placement.ABSENT;
 		}
 
-		// One set of biome parameters for the whole island, read at its centre, so every island
-		// has a single biome of its own.
-		float[] climate = new float[PARAMETERS];
-		for (int i = 0; i < PARAMETERS; i++) {
-			DensityFunction function = islandClimate[i];
-			climate[i] = function == null ? 0.0F
-				: samplers.apply(function).sampleValue(SamplerContext.EMPTY_UNCACHED, island.centerX + island.shiftX, 0, island.centerZ + island.shiftZ);
-		}
-		return new SkyIsland.Placement(true, shiftY, low, bottomMin, climate);
+		return new SkyIsland.Placement(true, shiftY, low, bottomMin);
 	}
 
 	/** Height of the highest solid point of a sampled column, between the 8 block levels. */
